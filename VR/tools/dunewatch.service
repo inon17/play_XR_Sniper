@@ -1,0 +1,42 @@
+# systemd unit template for running DUNEWATCH on a Linux home server.
+# Replace USER and /opt/dunewatch with your user and the folder you copied the game to.
+# Install (needs sudo; see README):
+#   sudo cp tools/dunewatch.service /etc/systemd/system/dunewatch.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now dunewatch
+# Rollback:
+#   sudo systemctl disable --now dunewatch && sudo rm /etc/systemd/system/dunewatch.service && sudo systemctl daemon-reload
+# Create the certificate first (as USER): /opt/dunewatch/tools/serve-lan.sh --cert-only
+
+[Unit]
+Description=DUNEWATCH WebXR game (HTTPS, home LAN)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=USER
+Group=USER
+WorkingDirectory=/opt/dunewatch
+ExecStart=/usr/bin/python3 /opt/dunewatch/tools/serve-lan.py --bind 0.0.0.0 --port 8443
+Restart=on-failure
+RestartSec=5
+
+# Hardening: the server only needs to read the game files and write its logs.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/dunewatch/logs
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
