@@ -100,7 +100,7 @@ In the browser console: `__game.info()`, `__game.step(n, dt)`, `__game.bench()`,
 - `src/xr.js`: VR session, controllers, turning, two-hand hold, stats panel. `src/vrscope.js`: magnified VR scope.
   `src/perches.js`: sniper perches, VR walking and jumping, comfort vignette. `src/birds.js`: birds.
 - `src/hud.js`: desktop HUD. `src/i18n.js`: all texts (EN / HE)
-- `tools/`: `serve-local.ps1` (Windows), `serve-lan.sh` + `serve-lan.py` (Linux HTTPS), `dunewatch.service` (systemd)
+- `tools/`: `serve-local.ps1` (Windows), `serve-lan.sh` + `serve-lan.py` (Linux HTTPS), `dunewatch.service` (systemd), `update-server.ps1` (one-command update from Windows: bundle + scp + git pull + start)
 
 ---
 
