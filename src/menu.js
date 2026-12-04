@@ -21,7 +21,37 @@ const M = {
   // VR
   panel: null, strip: null, sel: 0, items: [], stickArmed: true, vrKey: '', stripSig: '', stripT: 0,
   toast: null, lastFeed: null, lastObj: '',
+  vrScreen: '', vrState: '', stickXArmed: true,   // vrScreen 'settings' = the VR settings list
 };
+
+// Settings with a fixed list of values. The VR panel steps through them (stick left / right, trigger); the desktop
+// settings screen shows the VR ones as drop-down lists.
+// numbers with units stay left-to-right inside Hebrew text (U+2066 / U+2069 = isolate)
+const ltr = (s) => '⁦' + s + '⁩';
+const pct = (v) => ltr(Math.round(v * 100) + '%');
+const onOff = (v) => t(v ? 'set.on' : 'set.off');
+const OPTS = [
+  { k: 'snapTurn', vals: [true, false], fmt: onOff },
+  { k: 'snapAngle', vals: [15, 30, 45, 60, 90], fmt: (v) => ltr(v + '°'), vr: 1 },
+  { k: 'turnSpeed', vals: [45, 90, 135, 180], fmt: (v) => ltr(v + '°/s'), vr: 1 },
+  { k: 'moveSpeed', vals: [0.8, 1.2, 1.5, 2, 2.5, 3], fmt: (v) => ltr(v + ' m/s'), vr: 1 },
+  { k: 'moveDir', vals: ['head', 'hand'], fmt: (v) => t('set.dir.' + v), vr: 1 },
+  { k: 'vignette', vals: [0, 0.35, 0.7, 1], fmt: (v) => (v ? pct(v) : t('set.off')), vr: 1 },
+  { k: 'height', vals: [-0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6], fmt: (v) => ltr((v > 0 ? '+' : '') + v.toFixed(1) + ' m'), vr: 1 },
+  { k: 'haptics', vals: [0, 0.5, 1], fmt: (v) => (v ? pct(v) : t('set.off')), vr: 1 },
+  { k: 'leftHanded', vals: [false, true], fmt: onOff },
+  { k: 'volume', vals: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1], fmt: pct },
+];
+const OPT = Object.fromEntries(OPTS.map((o) => [o.k, o]));
+
+// Index of the current value in the list (a value saved by an older version that is not in it: the closest one).
+function optIndex(o, v) {
+  const i = o.vals.indexOf(v);
+  if (i >= 0 || typeof v !== 'number') return Math.max(0, i);
+  let best = 0;
+  o.vals.forEach((x, j) => { if (Math.abs(x - v) < Math.abs(o.vals[best] - v)) best = j; });
+  return best;
+}
 
 // ---------------------------------------------------------------- results helper
 
@@ -108,6 +138,9 @@ function htmlSettings() {
       ${row(t('set.showFps'), check('showFps'))}
       ${row(t('set.leftHanded'), check('leftHanded'))}
       ${row(t('set.snapTurn'), check('snapTurn'))}
+      <h3 class="m-sethead">${esc(t('set.vrhead'))}</h3>
+      ${OPTS.filter((o) => o.vr).map((o) => row(t('set.' + o.k),
+        `<select data-set="${o.k}" data-opt="1">${o.vals.map((v, i) => `<option value="${i}"${i === optIndex(o, s[o.k]) ? ' selected' : ''}>${esc(o.fmt(v))}</option>`).join('')}</select>`)).join('')}
     </div>
     <div class="m-col"><button class="m-primary" data-act="back">${esc(t('menu.back'))}</button></div>`;
 }
@@ -152,6 +185,7 @@ function applySetting(k, v) {
   if (k === 'quality') G.applyQuality(v);
   else if (k === 'volume') G.audio?.setVolume?.(v);
   else if (k === 'fov' && !G.isXR) { G.camera.fov = v; G.camera.updateProjectionMatrix(); }
+  else if (k === 'leftHanded') G.xr?.assignHands?.();      // move the rifle to the other hand right away
 }
 
 function onClick(e) {
@@ -173,6 +207,7 @@ function onInput(e) {
   const el = e.target, k = el.dataset && el.dataset.set;
   if (!k) return;
   let v = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value;
+  if (el.dataset.opt) v = OPT[k].vals[+el.value];
   if (el.type === 'range' && el.nextElementSibling) el.nextElementSibling.textContent = fmtSetting(k, v);
   applySetting(k, v);
 }
@@ -243,13 +278,20 @@ const PW = 1024, PH = 760, PP = 56;
 
 function vrItems() {
   const s = G.state;
+  if (M.vrScreen === 'settings') {
+    return [
+      ...OPTS.map((o) => ({ id: 'opt:' + o.k, label: t('set.' + o.k).replace(/^VR: /, ''), sub: o.fmt(G.settings[o.k]) })),
+      { id: 'back', label: t('menu.back') },
+    ];
+  }
   if (s === 'menu') {
     return [
       ...MODES.map((m) => ({ id: 'start:' + m, label: t('mode.' + m), sub: t('menu.best', { n: num(bestOf(m)) }) })),
+      { id: 'settings', label: t('menu.settings') },
       { id: 'lang', label: t('set.lang') + ': ' + (lang() === 'he' ? 'עברית' : 'English') },
     ];
   }
-  if (s === 'paused') return [{ id: 'resume', label: t('pause.resume') }, { id: 'restart', label: t('menu.restart') }, { id: 'menu', label: t('menu.main') }];
+  if (s === 'paused') return [{ id: 'resume', label: t('pause.resume') }, { id: 'restart', label: t('menu.restart') }, { id: 'settings', label: t('menu.settings') }, { id: 'menu', label: t('menu.main') }];
   if (s === 'over') return [{ id: 'restart', label: t('menu.restart') }, { id: 'menu', label: t('menu.main') }];
   return [];
 }
@@ -258,7 +300,11 @@ function drawVrPanel() {
   const p = M.panel, c = p.ctx, s = G.state;
   box(c, PW, PH);
   let y = 92;
-  if (s === 'menu') {
+  const sets = M.vrScreen === 'settings';
+  if (sets) {
+    text(c, t('menu.settings'), y, PW, PP, '800 56px ' + FONT, '#f0b45a', true);
+    y += 40;
+  } else if (s === 'menu') {
     text(c, 'DUNEWATCH', y, PW, PP, '800 64px ' + FONT, '#f0b45a', true);
     y += 48;
     text(c, t('boot.sub'), y, PW, PP, '500 30px ' + FONT, 'rgba(244,234,216,0.7)', true);
@@ -281,10 +327,15 @@ function drawVrPanel() {
     y += 26;
   }
   // items
-  const items = M.items, ih = 74, gap = 12, total = items.length * ih + (items.length - 1) * gap;
-  let iy = Math.max(y + 30, Math.min(PH - 100 - total, y + 40));
+  const items = M.items, ih = sets ? 54 : 74, gap = sets ? 8 : 12, total = items.length * ih + (items.length - 1) * gap;
+  let iy = sets ? y + 20 : Math.max(y + 30, Math.min(PH - 100 - total, y + 40));
+  // a list longer than the panel scrolls so that the chosen line stays in view
+  const fit = Math.max(1, Math.floor((PH - 80 - iy + gap) / (ih + gap)));
+  const first = Math.max(0, Math.min(items.length - fit, M.sel - (fit >> 1)));
+  const last = Math.min(items.length, first + fit);
+  if (first > 0) text(c, '▲', iy - 4, PW, PP, '600 20px ' + FONT, 'rgba(244,234,216,0.5)', true);
   const waiting = s === 'over' && !G.game?.canRestart;
-  for (let i = 0; i < items.length; i++) {
+  for (let i = first; i < last; i++) {
     const it = items[i], on = i === M.sel;
     rrect(c, PP, iy, PW - 2 * PP, ih, 16);
     c.fillStyle = on ? (waiting ? 'rgba(240,180,90,0.35)' : '#f0b45a') : 'rgba(255,255,255,0.06)';
@@ -293,18 +344,19 @@ function drawVrPanel() {
     c.strokeStyle = on ? '#f0b45a' : 'rgba(240,180,90,0.3)';
     c.stroke();
     const col = on && !waiting ? '#1a140d' : '#f4ead8';
-    text(c, it.label, iy + 48, PW, PP + 28, '700 36px ' + FONT, col, false);
+    text(c, it.label, iy + (sets ? 37 : 48), PW, PP + 28, (sets ? '600 30px ' : '700 36px ') + FONT, col, false);
     if (it.sub) {
       const rtl = isRTL();
       c.font = '600 24px ' + FONT;
       c.direction = rtl ? 'rtl' : 'ltr';
       c.textAlign = rtl ? 'left' : 'right';
       c.fillStyle = on && !waiting ? 'rgba(26,20,13,0.75)' : 'rgba(244,234,216,0.6)';
-      c.fillText(it.sub, rtl ? PP + 28 : PW - PP - 28, iy + 46);
+      c.fillText(it.sub, rtl ? PP + 28 : PW - PP - 28, iy + (sets ? 36 : 46));
     }
     iy += ih + gap;
   }
-  text(c, t('vr.menuhint'), PH - 36, PW, PP, '500 24px ' + FONT, 'rgba(244,234,216,0.55)', true);
+  if (last < items.length) text(c, '▼', iy + 12, PW, PP, '600 20px ' + FONT, 'rgba(244,234,216,0.5)', true);
+  text(c, t(sets ? 'vr.sethint' : 'vr.menuhint'), PH - 36, PW, PP, '500 24px ' + FONT, 'rgba(244,234,216,0.55)', true);
   p.tex.needsUpdate = true;
 }
 
@@ -347,13 +399,39 @@ function vrChoose(id) {
   else if (act === 'restart') game.restart();
   else if (act === 'menu') game.toMenu();
   else if (act === 'lang') setLang(lang() === 'he' ? 'en' : 'he');
+  else if (act === 'settings') { M.vrScreen = 'settings'; M.sel = 0; }
+  else if (act === 'back') { M.vrScreen = ''; M.sel = 0; }
+  else if (act === 'opt') vrStep(arg, 1, true);
+}
+
+// Step a VR setting to its next (d = 1) or previous (d = -1) value. The trigger goes round the list (wrap); the stick
+// stops at the ends, so pushing right on the top value never jumps to 'off'.
+function vrStep(k, d, wrap) {
+  const o = OPT[k], n = o.vals.length;
+  const i = optIndex(o, G.settings[k]) + d;
+  if (!wrap && (i < 0 || i >= n)) return;
+  applySetting(k, o.vals[(i + n) % n]);
+  if (k === 'haptics') G.xr?.rumble?.(0.6, 60);      // feel the new strength
+  M.items = vrItems();
+  drawVrPanel();
+}
+
+function stickX() {
+  let best = 0;
+  for (const h of G.xr?.X?.hands || []) {
+    const ax = h.src && h.src.gamepad && h.src.gamepad.axes;
+    const v = ax ? (ax.length >= 4 ? ax[2] : ax[0]) || 0 : 0;
+    if (Math.abs(v) > Math.abs(best)) best = v;
+  }
+  return best;
 }
 
 function updateVrMenu() {
   const X = G.xr?.X, p = M.panel;
   const show = G.isXR && (G.state === 'menu' || G.state === 'paused' || G.state === 'over');
-  if (!show) { if (p.mesh.visible) p.mesh.visible = false; M.vrKey = ''; return; }
-  const key = G.state + '|' + lang();
+  if (!show) { if (p.mesh.visible) p.mesh.visible = false; M.vrKey = ''; M.vrState = ''; return; }
+  if (G.state !== M.vrState) { M.vrState = G.state; M.vrScreen = ''; }
+  const key = G.state + '|' + M.vrScreen + '|' + lang();
   if (key !== M.vrKey) {
     const fresh = !M.vrKey || M.vrKey.split('|')[0] !== G.state;
     M.vrKey = key;
@@ -371,6 +449,13 @@ function updateVrMenu() {
     sfx('ui');
     drawVrPanel();
   } else if (Math.abs(y) < 0.3) M.stickArmed = true;
+  // settings list: stick left / right changes the chosen value
+  const x = stickX(), it = M.items[M.sel];
+  if (M.stickXArmed && Math.abs(x) > 0.6 && it && it.id.startsWith('opt:')) {
+    M.stickXArmed = false;
+    vrStep(it.id.slice(4), x > 0 ? 1 : -1);          // right = next / more, in both languages
+    sfx('ui');
+  } else if (Math.abs(x) < 0.3) M.stickXArmed = true;
   // the results panel greys the highlight until the restart grace time is over
   if (G.state === 'over') {
     const ok = !!G.game?.canRestart;
@@ -479,7 +564,7 @@ function updateVrPlay() {
   if (X.vis && X.vis !== 'visible') { G.game.pause(); return; }
   const off = X.off;
   if (off && off.edge[BTN_STICK]) { G.game.pause(); sfx('ui'); return; }
-  if (off && off.edge[BTN_TRIGGER] && G.mode === 'range' && G.range?.mode === 'free') G.range.startChallenge();
+  if (off && off.edge[BTN_TRIGGER] && !X.hold && G.mode === 'range' && G.range?.mode === 'free') G.range.startChallenge();
 }
 
 // ---------------------------------------------------------------- per frame / init

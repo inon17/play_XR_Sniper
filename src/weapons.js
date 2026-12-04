@@ -90,6 +90,7 @@ function startReload() {
   if (g.ammo >= d.mag || (!W.infinite && g.reserve <= 0)) return false;
   W.wasEmpty = g.ammo === 0;
   setState('reload', d.reload * (W.wasEmpty ? 1 : 0.85));
+  G.xr?.rumble?.(0.4, 12, 'gun');          // VR: magazine out
   return true;
 }
 
@@ -97,6 +98,7 @@ function onHit(r) {
   const o = r.outcome;
   if (r.kind !== 'target' || !o) return;
   G.hud?.hitmarker?.(o);
+  G.xr?.rumble?.(o.kill ? 0.75 : 0.55, o.kill ? 28 : 16, 'gun');   // VR: a short tick in the hand confirms the hit
   // a target may choose its own confirmation sound (o.sound: name, or '' for none)
   if (o.sound !== undefined) { if (o.sound) sfx(o.sound); }
   else if (o.part === 'head' && !o.armor) sfx('headshot'); else if (o.armor) sfx('armor'); else sfx('hit');
@@ -144,6 +146,7 @@ function fire() {
   k.zv += 1.6 * rec; k.rv += 7 * rec;
   G.fx?.shake?.(0.08 * rec);
   G.xr?.rumble?.(0.4 + 0.5 * rec, 40 + 60 * rec, 'gun');
+  G.birds?.startle();
   if (d.kind === 'auto') W.bloom = Math.min(d.bloomMax, W.bloom + d.bloom);
   if (d.kind !== 'bolt') ejectCasing(m, d.kind === 'semi');
   G.score?.shot?.(g.id);
@@ -156,7 +159,7 @@ function ejectCasing(m, big) {
   m.port.getWorldPosition(tM);
   m.pivot.getWorldQuaternion(tQ);
   tA.set(1.6 + Math.random() * 0.6, 1.3 + Math.random() * 0.5, 0.4 + Math.random() * 0.4).applyQuaternion(tQ);
-  G.fx?.casing(tM, tA, G.rig.position.y + 0.01, big);
+  G.fx?.casing(tM, tA, (G.perches ? G.perches.floorY() : G.rig.position.y) + 0.01, big);
   setTimeout(() => sfx('casing', tM.clone()), 420 + Math.random() * 200);
 }
 
@@ -197,6 +200,7 @@ export function update(dt, rdt) {
   if (W.state === 'reload' && W.t >= W.dur) {
     const need = d.mag - g.ammo, take = W.infinite ? need : Math.min(need, g.reserve);
     g.ammo += take; if (!W.infinite) g.reserve -= take;
+    G.xr?.rumble?.(0.45, 15, 'gun');       // VR: magazine in
     W.state = 'ready';
   }
   if (W.state === 'switchOut' && W.t >= W.dur) {

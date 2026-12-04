@@ -3,10 +3,16 @@
 // Tuned for the Meta Quest 3S in its built-in browser (standalone); works with any WebXR headset.
 //
 // VR controls. Gun hand = right (left with the left-handed setting). On the left controller A / B are called X / Y.
-//   gun hand:   trigger = shoot, grip = reload, A = next weapon, B = graphics quality (this VR visit only),
-//               thumbstick left / right = turn (30° snap or smooth, see settings)
-//   other hand: X = 72 / 90 Hz refresh rate (in Arcade / Hardcore: pick gadget), Y = show / hide the stats panel,
-//               trigger = hold to aim a gadget, release to throw; grip = Focus; stick press = pause (menu.js)
+// (The full map is in notes/vr-upgrade.md and in the README.)
+//   gun hand:   trigger = shoot, grip = reload, A = next weapon, B = scope zoom (2x / 6x / 12x),
+//               thumbstick left / right = turn (30° snap or smooth, see settings),
+//               thumbstick forward (hold, point at a perch, let go) = jump to that sniper perch (perches.js)
+//   other hand: grip near the rifle's handguard = hold the rifle with both hands (steady aim, see twoHand()),
+//               X = 72 / 90 Hz refresh rate (in Arcade / Hardcore: pick gadget),
+//               Y = show / hide the stats panel (in Arcade / Hardcore: Focus),
+//               trigger = hold to aim a gadget, release to throw (not while holding the rifle),
+//               thumbstick = walk on the current perch (where the head looks), stick press = pause
+// The scope shows a real magnified picture when an eye is close to it (vrscope.js).
 //
 // Browsers only start VR from a click, and only on a secure page (https://, or http://localhost).
 // The first try asks for the optional 'layers' feature (sharper and cheaper on Quest). If the headset grants the
@@ -15,13 +21,10 @@
 import { THREE } from './three.js';
 import { G } from './core.js';
 import { input } from './input.js';
-import { TOWER_H } from './layout.js';
 import { t, onLang, lang, setLang, isRTL, dir } from './i18n.js';
 
 const HAND_OFFSET = new THREE.Vector3(0, -0.035, 0.065);   // gun grip relative to the controller's pointing ray
-const DECK_Z = -0.85;            // where VR players stand on the deck: the same spot as the desktop player
 const LASER_LEN = 60;            // metres; the laser is an aiming aid near the hand, not a range finder
-const QUALITY_CYCLE = ['low', 'medium', 'high'];
 const BTN = { trigger: 0, grip: 1, stick: 3, a: 4, b: 5 };   // xr-standard gamepad mapping
 const NB = 6;                    // buttons read per controller
 const PW = 1024, PH = 384, PAD = 34;                          // stats panel canvas
@@ -38,7 +41,7 @@ const LEVELS = [
 const X = {
   status: 'checking', err: '', retry: false, busy: false, level: 0, space: 'local-floor',
   session: null, sim: false, vis: 'visible', hz: 0, quality: null, panelOn: true, first: false,
-  hands: [], gun: null, off: null, box: null, panel: null, laser: null, eye: '', layer: '',
+  hands: [], gun: null, off: null, hold: false, box: null, panel: null, laser: null, eye: '', layer: '',
   st: { skip: 0, n: 0, t: 0, worst: 0, cpu: 0, cpuMax: 0, drops: 0, fps: 0, worstMs: 0, cpuMs: 0, cpuPeak: 0,
     L: { n: 0, t: 0, worst: 0, drops: 0, cpu: 0, cpuMax: 0 }, start: 0, totalDrops: 0, frames: 0 },
 };
@@ -239,7 +242,8 @@ function pulse(h, a, ms) {
   if (!gp) return;
   try {
     const act = gp.hapticActuators && gp.hapticActuators[0];
-    const v = Math.min(1, Math.max(0, a));
+    const v = Math.min(1, Math.max(0, a * (G.settings.haptics ?? 1)));   // the vibration-strength setting
+    if (v <= 0) return;
     let p = null;
     if (act && typeof act.pulse === 'function') p = act.pulse(v, ms);
     else if (gp.vibrationActuator && typeof gp.vibrationActuator.playEffect === 'function') {
@@ -252,8 +256,10 @@ function pulse(h, a, ms) {
 // Controller vibration. kind 'gun' = only the gun hand (shots); anything else = both hands (explosions).
 function rumble(a, ms, kind) {
   if (!G.isXR || !X.session) return;
-  if (kind === 'gun') pulse(X.gun, a, ms);
-  else for (const h of X.hands) pulse(h, a, ms);
+  if (kind === 'gun') {
+    pulse(X.gun, a, ms);
+    if (X.hold) pulse(X.off, a * 0.35, ms);  // the hand on the handguard feels the kick too, softer
+  } else for (const h of X.hands) pulse(h, a, ms);
 }
 
 // ---------------------------------------------------------------- laser
@@ -271,6 +277,8 @@ function makeLaser() {
   beam.frustumCulled = false;
   dot.frustumCulled = false;
   beam.renderOrder = 10;
+  beam.layers.set(G.LAYER_VIEW);             // like the guns: not seen by the scope camera
+  dot.layers.set(G.LAYER_VIEW);
   group.add(beam, dot);
   return { group, beam, dot };
 }
@@ -280,9 +288,10 @@ function updateLaser(show) {
   if (!L) return;
   L.group.visible = show;
   if (!show) return;
-  const m = G.weapons.cur.model;
-  // start on the gun's sight line, at the muzzle
-  L.group.position.set(HAND_OFFSET.x, HAND_OFFSET.y + m.sightY, HAND_OFFSET.z + m.muzzle.position.z);
+  const m = G.weapons.cur.model, q = m.root.quaternion;
+  // start on the gun's sight line, at the muzzle, pointing where the gun points (it turns in a two-handed hold)
+  L.group.quaternion.copy(q);
+  L.group.position.set(0, m.sightY, m.muzzle.position.z).applyQuaternion(q).add(HAND_OFFSET);
   L.group.updateMatrixWorld(true);
   const e = L.group.matrixWorld.elements;
   vO.set(e[12], e[13], e[14]);
@@ -436,7 +445,7 @@ function enterXR(session) {
     cam.near = 0.05;                         // the desktop scope may have pushed the near plane out
     cam.updateProjectionMatrix();
     // The headset's floor = the deck. The direction the player faces when VR starts = toward the desert (-Z).
-    G.rig.position.set(0, TOWER_H + (session && X.space === 'local' ? 1.6 : 0), DECK_Z);
+    G.perches.placeXR();                     // the room's centre onto the current perch's landing spot
     G.rig.rotation.set(0, 0, 0);
     G.rig.updateMatrixWorld(true);
     for (const h of X.hands) { h.prev.fill(true); h.ok.fill(false); }
@@ -461,7 +470,7 @@ function enterXR(session) {
 // Desktop view settings that the headset overrides while it is in use.
 function restoreView() {
   const r = G.renderer, cam = G.camera;
-  G.rig.position.set(0, TOWER_H, 0);
+  G.perches.placeDesktop();                // rig back on the perch, feet on its landing spot
   G.rig.rotation.set(0, 0, 0);
   cam.fov = G.settings.fov;
   cam.zoom = 1;
@@ -491,10 +500,12 @@ function exitXR() {
       X.sim = false;
       assignHands();
       attachGuns();
+      X.hold = false;
+      for (const id of G.weapons?.ids || []) G.weapons.guns[id].model.root.quaternion.identity();
       if (X.laser) X.laser.group.visible = false;
       if (X.panel) X.panel.mesh.visible = false;
       if (G.weaponCtl) G.weaponCtl.fireHeld = false;
-      G.player.pos.set(0, 0, DECK_Z);
+      G.perches.stopAim();
     }
     restoreView();
   } catch (e) {
@@ -505,13 +516,62 @@ function exitXR() {
 
 // ---------------------------------------------------------------- per frame
 
-function cycleQuality() {
-  const i = QUALITY_CYCLE.indexOf(G.quality);
-  X.quality = QUALITY_CYCLE[(i + 1) % QUALITY_CYCLE.length];
-  G.applyQuality(X.quality);
-  pulse(X.gun, 0.3, 30);
-  drawPanel();
-  log('xr-quality', { q: X.quality });
+// ---------------------------------------------------------------- two-handed aim
+// Press the other hand's grip near the rifle's handguard to hold it with both hands, like a real rifle: the barrel
+// then points from the gun hand towards the other hand and the gun hand's wrist only sets the roll. Two hands far
+// apart shake much less than one wrist, so this is the steady way to aim. Let go of the grip to release.
+const HOLD_NEAR = 0.15;                  // metres between the other hand and the foregrip to take hold
+const HOLD_MIN = 0.1, HOLD_MAX = 0.9;    // hands closer / farther apart than this let go of the handguard
+const qT = new THREE.Quaternion(), qW = new THREE.Quaternion(), qFix = new THREE.Quaternion(), mL = new THREE.Matrix4();
+const vG = new THREE.Vector3(), vF = new THREE.Vector3(), vUp = new THREE.Vector3(), vFore = new THREE.Vector3();
+const FWD = new THREE.Vector3(0, 0, -1);
+let holdGun = null;
+
+function release(reason) {
+  if (!X.hold) return;
+  X.hold = false;
+  log('xr-hold', { on: false, reason });
+}
+
+function twoHand(rdt, playing) {
+  const W = G.weapons, gun = X.gun, off = X.off;
+  if (!W || !gun) return;
+  const g = W.cur, m = g.model, root = m.root;
+  if (holdGun && holdGun !== g) {                    // weapon switched: the old gun goes back to rest in the hand
+    holdGun.model.root.quaternion.identity();
+    release('switch');
+  }
+  holdGun = g;
+  const offOk = playing && off && off.src && (X.sim || off.ctrl.visible);
+  if (offOk) {
+    off.ctrl.updateMatrixWorld(true);
+    vF.copy(HAND_OFFSET).applyMatrix4(off.ctrl.matrixWorld);      // centre of the other hand's grip
+    root.updateWorldMatrix(true, true);
+    vG.setFromMatrixPosition(root.matrixWorld);                    // the rifle's pistol grip (gun hand)
+    const span = vG.distanceTo(vF);
+    if (X.hold) {
+      if (!off.on[BTN.grip]) release('grip');
+      else if (span < HOLD_MIN || span > HOLD_MAX) { release('span'); pulse(off, 0.2, 15); }
+    } else if (off.edge[BTN.grip]) {
+      vFore.copy(m.fore).applyMatrix4(m.pivot.matrixWorld);
+      if (vFore.distanceTo(vF) < HOLD_NEAR) {
+        X.hold = true;
+        pulse(off, 0.35, 25);
+        log('xr-hold', { on: true, gun: g.id });
+      }
+    }
+  } else release('lost');
+  if (X.hold) {
+    gun.ctrl.getWorldQuaternion(qW);
+    vUp.set(0, 1, 0).applyQuaternion(qW);                          // the gun hand's wrist sets the roll
+    mL.lookAt(vG, vF, vUp);                                         // -Z from the gun hand to the other hand
+    qT.setFromRotationMatrix(mL);
+    // the foregrip sits a little below the barrel line: turn so that it, not the barrel axis, lies on the hand line
+    qFix.setFromUnitVectors(vFore.copy(m.fore).normalize(), FWD);
+    qT.multiply(qFix);
+    qT.premultiply(qW.invert());                                    // world -> local to the gun hand's controller
+  } else qT.identity();
+  root.quaternion.slerp(qT, 1 - Math.exp(-rdt * (X.hold ? 45 : 16)));
 }
 
 function stats(rdt) {
@@ -558,9 +618,9 @@ function logStart() {
   drawPanel();
 }
 
-// Turning with the gun hand's thumbstick (left / right): 30° steps (snap turn setting on, easier on the stomach)
-// or a smooth 90°/s turn. The rig turns around the head, so the player stays where they stand.
-const SNAP = Math.PI / 6, SMOOTH = Math.PI / 2;
+// Turning with the gun hand's thumbstick (left / right): steps of G.settings.snapAngle degrees (snap turn setting on,
+// easier on the stomach) or a smooth turn at G.settings.turnSpeed degrees per second. The rig turns around the head, so the player stays where they stand.
+const DEG = Math.PI / 180;
 const vH = new THREE.Vector3();
 let snapArmed = true;
 function turn(h, rdt) {
@@ -569,8 +629,9 @@ function turn(h, rdt) {
   let a = 0;
   if (G.settings.snapTurn) {
     if (Math.abs(x) < 0.3) snapArmed = true;
-    else if (snapArmed && Math.abs(x) > 0.6) { snapArmed = false; a = -Math.sign(x) * SNAP; }
-  } else if (Math.abs(x) > 0.2) a = -x * SMOOTH * rdt;
+    else if (snapArmed && Math.abs(x) > 0.6) { snapArmed = false; a = -Math.sign(x) * (G.settings.snapAngle || 30) * DEG; }
+  } else if (Math.abs(x) > 0.2) a = -x * (G.settings.turnSpeed || 90) * DEG * rdt;
+  if (!G.settings.snapTurn) G.perches.comfort(Math.abs(x));   // smooth turning moves the view: vignette
   if (!a) return;
   const rig = G.rig;
   G.camera.getWorldPosition(vH);
@@ -595,16 +656,21 @@ export function update(dt, rdt) {
       if (gun.edge[BTN.trigger]) ctl.firePressed = true;
       if (gun.edge[BTN.grip]) ctl.reload = true;
       if (gun.edge[BTN.a]) ctl.next = true;
+      if (gun.edge[BTN.b] && G.weapons.cur.def.zooms.length > 1) { ctl.zoomCycle = true; pulse(gun, 0.25, 12); }
     }
-    if (gun.edge[BTN.b]) cycleQuality();
   }
   if (off) {
-    // in Arcade / Hardcore, X picks the gadget (gadgets.js); elsewhere it switches 72 / 90 Hz
-    if (off.edge[BTN.a] && !(playing && G.gadgets?.enabled)) setRate((X.hz || 72) > 80 ? 72 : 90);
-    if (off.edge[BTN.b]) togglePanel();
+    // in Arcade / Hardcore, X picks the gadget and Y is Focus (gadgets.js); elsewhere X = 72 / 90 Hz, Y = stats panel
+    const gadgets = playing && G.gadgets?.enabled;
+    if (off.edge[BTN.a] && !gadgets) setRate((X.hz || 72) > 80 ? 72 : 90);
+    if (off.edge[BTN.b] && !gadgets) togglePanel();
   }
-  if (playing && gun) turn(gun, rdt);
-  updateLaser(playing && active && !!gun && (X.sim || gun.ctrl.visible));
+  twoHand(rdt, playing && active);
+  // gun stick forward = aim a jump to another perch (no turning meanwhile); other stick = walk
+  const aiming = playing && active && gun ? G.perches.aimXR(gun) : false;
+  if (playing && gun && !aiming) turn(gun, rdt);
+  if (playing && active && off) G.perches.walkXR(off, rdt);
+  updateLaser(playing && active && !!gun && (X.sim || gun.ctrl.visible) && !G.vrscope?.active);
   P.pos.set(G.camera.position.x, 0, G.camera.position.z);   // feet under the head (rig space), for AI aiming
   stats(rdt);
 }
@@ -622,7 +688,7 @@ export function init() {
   drawBox();
   probe();
   if (navigator.xr && typeof navigator.xr.addEventListener === 'function') navigator.xr.addEventListener('devicechange', probe);
-  G.xr = { rumble, X };
+  G.xr = { rumble, pulse, assignHands, X };
   return G.xr;
 }
 
@@ -660,6 +726,23 @@ export const testApi = {
     assignHands();
     return buttons;
   },
+  // Place a controller (rig space, metres) and turn it: yaw / pitch / roll in degrees (0 = pointing at -Z).
+  pose(side, pos, yaw = 0, pitch = 0, roll = 0) {
+    const c = X.hands[side === 'left' ? 1 : 0].ctrl, d = Math.PI / 180;
+    c.position.fromArray(pos);
+    c.rotation.set(pitch * d, yaw * d, roll * d, 'YXZ');
+    c.updateMatrix();
+    c.matrixWorldNeedsUpdate = true;
+    c.visible = true;
+    return true;
+  },
+  // Thumbstick axes of a fake pad: [touchpad x, touchpad y, stick x, stick y] (xr-standard).
+  axes(side, a) {
+    const h = X.hands[side === 'left' ? 1 : 0], gp = h.src && h.src.gamepad;
+    if (!gp) return false;
+    for (let i = 0; i < 4; i++) gp.axes[i] = a[i] || 0;
+    return true;
+  },
   status() {
     const W = G.weapons, cam = G.camera, root = W.cur.model.root, b = X.box;
     return {
@@ -668,6 +751,7 @@ export const testApi = {
       laser: X.laser.group.visible, laserLen: +X.laser.beam.scale.z.toFixed(2), panel: X.panel.mesh.visible, panelOn: X.panelOn,
       quality: G.quality, sessionQuality: X.quality, fov: cam.fov, near: cam.near, aspect: +cam.aspect.toFixed(3),
       rig: G.rig.position.toArray(), gunHand: X.gun ? X.gun.side || X.gun.i : null, offHand: X.off ? X.off.side : null,
+      hold: X.hold, scope: !!G.vrscope?.active, scopeLight: G.vrscope ? +G.vrscope.light.toFixed(2) : null, zoom: W.cur.def.zooms[W.cur.zoomIdx],
       box: b ? { dir: b.root.dir, btn: b.btn.textContent, disabled: b.btn.disabled, status: b.st.textContent, lang: b.lb.textContent } : null,
     };
   },

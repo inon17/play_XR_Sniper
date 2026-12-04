@@ -11,6 +11,13 @@ const DEFAULTS = {
   fov: 70,
   showFps: false,
   snapTurn: true,       // VR: snap turn (true) or smooth turn (false)
+  moveSpeed: 1.5,       // VR: stick walking speed (m/s)
+  vignette: 0.7,        // VR: comfort vignette strength while walking (0 = off)
+  snapAngle: 30,        // VR: degrees per snap turn
+  turnSpeed: 90,        // VR: smooth turn speed (degrees / s)
+  moveDir: 'head',      // VR: stick walking follows the head ('head') or where the walking hand's controller points ('hand')
+  height: 0,            // VR: extra eye height (m): + when playing seated, - for tall players
+  haptics: 1,           // VR: controller vibration strength (0 = off)
   lang: 'auto',         // auto (browser language) | en | he
 };
 

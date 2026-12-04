@@ -22,6 +22,9 @@ import * as game from './game.js';
 import * as gadgets from './gadgets.js';
 import * as menu from './menu.js';
 import * as xr from './xr.js';
+import * as vrscope from './vrscope.js';
+import * as perches from './perches.js';
+import * as birds from './birds.js';
 import * as i18n from './i18n.js';
 import * as remotelog from './remotelog.js';
 import { t } from './i18n.js';
@@ -185,6 +188,7 @@ async function boot() {
   player.init();
   audio.init();
   fx.init();
+  birds.init();            // birds circling over the battlefield (scared by gunshots)
   ballistics.init();
   weapons.init();
   score.init();
@@ -196,12 +200,15 @@ async function boot() {
   gadgets.init();
   game.init();
   xr.init();
+  vrscope.init();          // VR scope picture (a render pass in G.beforeRender)
+  perches.init();          // sniper perches: VR walking, jumps between perches, comfort vignette
   menu.init();
 
   // Fixed per-frame order: whoever moves the view first, then sound follows it, effects last.
   // xr.update is first: it reads the VR controllers into G.weaponCtl before weapons.update uses it.
   G.systems.push(
     xr.update,
+    perches.update,         // perch jumps (desktop T), vignette / fade (after xr.update, which walks in VR)
     player.update,
     weapons.update,
     audio.update,
@@ -211,6 +218,7 @@ async function boot() {
     range.update,
     game.update,            // after range: one Enter press never both restarts and starts the range challenge
     fx.update,
+    birds.update,
     (dt) => G.world.update(dt),
     score.update,
     scope.update,           // screen overlays last: they read the final view of this frame

@@ -119,13 +119,18 @@ function drawBody() {
   ring(bctx, cx, cy, r * 1.014, r * 0.012, 'rgba(255, 235, 210, 0.05)');
 }
 
+// Bullet-drop marks for a gun: where the bullet lands at 200 / 300 / 400 / 500 m (milliradians below the centre).
+export function bdcMarks(d) {
+  const B = G.ballistics;
+  return BDC.filter((r) => r > d.zero).map((r) => ({ mil: B.holdAngle(d.speed, d.drag, d.zero, r) * 1000, label: String(r / 100) }));
+}
+
 function drawReticle() {
   const w = Math.round(vw * dpr), h = Math.round(vh * dpr);
   if (ret.width !== w || ret.height !== h) { ret.width = w; ret.height = h; }
   rctx.clearRect(0, 0, w, h);
-  const d = G.weapons.cur.def, B = G.ballistics;
   const k = 0.001 / Math.tan(G.camera.fov * Math.PI / 360) * (h / 2);   // canvas pixels per milliradian
-  const marks = BDC.filter((r) => r > d.zero).map((r) => ({ mil: B.holdAngle(d.speed, d.drag, d.zero, r) * 1000, label: String(r / 100) }));
+  const marks = bdcMarks(G.weapons.cur.def);
   paintReticle(rctx, w / 2, h / 2, R * dpr, k, { marks, full: true, dpr });
 }
 
@@ -250,5 +255,5 @@ export function init() {
   left = root.querySelector('.sc-l'); right = root.querySelector('.sc-r');
   layout();
   addEventListener('resize', layout);
-  G.scope = { paintReticle, rangeAhead, get on() { return on; } };
+  G.scope = { paintReticle, rangeAhead, bdcMarks, get on() { return on; } };
 }

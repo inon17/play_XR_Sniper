@@ -24,6 +24,7 @@ function hurt(dmg, from) {
   P.hp = Math.max(0, P.hp - dmg);
   P.sinceHit = 0;
   G.hud?.damage?.(from, dmg);
+  G.xr?.rumble?.(Math.min(1, 0.35 + dmg / 60), 80);   // VR: both hands feel the hit
   G.audio?.sfx?.('hurt');
   if (P.hp <= 0) { P.alive = false; G.game?.onPlayerDeath?.(); }
 }
@@ -32,6 +33,7 @@ function reset(maxHp = 100, regen = true) {
   P.maxHp = maxHp; P.hp = maxHp; P.regen = regen; P.alive = true; P.sinceHit = 99;
   P.pos.set(0, 0, -0.85); P.yaw = 0; P.pitch = 0; P.crouch = false; P.crouchK = 0;
   P.swayYaw = P.swayPitch = P.kickYaw = P.kickPitch = 0;
+  G.perches?.go(0, false);   // every game starts on the tower
 }
 
 export function init() {

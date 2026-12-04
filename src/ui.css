@@ -219,3 +219,4 @@ html.lang-he #xrbox .xr-btn { letter-spacing: .02em; }
 #menu input[type=range] { width: 180px; accent-color: var(--amber); }
 #menu input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--amber); }
 @media (max-width: 640px) { #menu .m-modes, #menu .m-stats { grid-template-columns: 1fr 1fr; } }
+#menu .m-sethead { margin: 10px 0 0; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }

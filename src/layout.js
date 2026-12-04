@@ -12,6 +12,7 @@ export const TOWER_H = 8;
 export function buildLayout(b, props) {
   const R = rng(4242);
   tower(b);
+  perches(b);
   nearZone(b, props, R);
   roads(b);
   TOWN.forEach((o, i) => building(b, { ...o, tint: o.tint || PLASTER[i % PLASTER.length] }, R));
@@ -254,4 +255,39 @@ function flanks(b, props, R) {
     b.box('concrete', x, 0, z, s * (0.8 + R() * 0.6), s * (0.5 + R() * 0.5), s * (0.8 + R() * 0.6), { color: [0.78, 0.62, 0.46], surf: 'rock', cover: true });
   }
   for (let i = 0; i < 8; i++) props.crate((R() - 0.5) * 180, 0, -40 - R() * 400, 1.2);
+}
+
+// Sniper perches: places the player can stand. x/y/z = the floor point the perch is built around (y = floor height),
+// rect = [minX, maxX, minZ, maxZ] walkable area relative to that point, spawn = [x, z] where a jump lands.
+// The tower is first: every game starts there. perches.js moves the player between them.
+export const PERCHES = [
+  { id: 'tower', x: 0, y: TOWER_H, z: 0, rect: [-1.95, 1.95, -1.45, 2.0], spawn: [0, -0.85] },
+  { id: 'bunker', x: -13, y: 3.2, z: -9, rect: [-2.3, 2.3, -1.7, 2.0], spawn: [0, -1.1] },
+  { id: 'scaffold', x: 14, y: 5.0, z: -12, rect: [-1.85, 1.85, -1.1, 1.55], spawn: [0, -0.6] },
+  { id: 'booth', x: 10, y: 2.85, z: -31, rect: [-1.45, 1.45, -1.0, 1.45], spawn: [0, -0.5] },
+];
+
+function perches(b) {
+  // bunker: a low concrete block on the left, sandbags along the roof's front edge
+  const [, bk, sc, bo] = PERCHES;
+  b.box('concrete', bk.x, 0, bk.z, 5.8, bk.y, 4.6);
+  b.box('trim', bk.x, 1.3, bk.z - 2.31, 3.2, 0.35, 0.04, { color: DARK, collide: false });   // gun slit
+  b.box('sandbag', bk.x, bk.y, bk.z - 2.05, 5.6, 1.05, 0.5, { surf: 'sand' });
+  for (const sx of [-1, 1]) b.box('sandbag', bk.x + sx * 2.65, bk.y, bk.z - 0.9, 0.5, 1.05, 1.8, { surf: 'sand' });
+  for (const sx of [-0.4, 0.4]) b.box('metal', bk.x + sx, 0, bk.z + 2.36, 0.06, bk.y + 0.9, 0.06, { surf: 'metal', collide: false });
+  for (let y = 0.35; y < bk.y; y += 0.4) b.box('metal', bk.x, y, bk.z + 2.36, 0.8, 0.04, 0.05, { surf: 'metal', collide: false });
+  // scaffold: a wooden platform on the right, higher, with a sandbag front and rails
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('wood', sc.x + sx * 1.95, 0, sc.z + sz * 1.65, 0.22, sc.y - 0.15, 0.22, { surf: 'wood' });
+  for (const y of [1.6, 3.2]) {
+    b.box('wood', sc.x, y, sc.z - 1.65, 3.9, 0.12, 0.12, { surf: 'wood', collide: false });
+    b.box('wood', sc.x, y, sc.z + 1.65, 3.9, 0.12, 0.12, { surf: 'wood', collide: false });
+  }
+  b.box('wood', sc.x, sc.y - 0.15, sc.z, 4.2, 0.15, 3.6, { surf: 'wood' });
+  b.box('sandbag', sc.x, sc.y, sc.z - 1.55, 4.2, 1.0, 0.5, { surf: 'sand' });
+  for (const sx of [-1, 1]) b.box('wood', sc.x + sx * 2.05, sc.y + 0.95, sc.z + 0.3, 0.08, 0.08, 3.0, { surf: 'wood' });
+  b.box('wood', sc.x, sc.y + 0.95, sc.z + 1.75, 4.1, 0.08, 0.08, { surf: 'wood' });
+  for (const sx of [-0.4, 0.4]) b.box('wood', sc.x + sx, 0, sc.z + 1.9, 0.07, sc.y + 0.9, 0.07, { collide: false });
+  for (let y = 0.4; y < sc.y; y += 0.45) b.box('wood', sc.x, y, sc.z + 1.9, 0.8, 0.05, 0.06, { collide: false });
+  // checkpoint booth roof (the booth is built in nearZone): a low sandbag lip, far forward and exposed
+  b.box('sandbag', bo.x, bo.y, bo.z - 1.4, 3.2, 0.6, 0.4, { surf: 'sand' });
 }

@@ -166,6 +166,7 @@ function sniper() {
   return {
     body, bolt, mag, muzzleZ: -0.892, muzzleY: BY, sightY: SY, eyeZ: 0.061, eyeDist: 0.085, flash: 1.15,
     lens: lens(0.019, 0.0615), objLens: lens(0.024, -0.3005, true), port: [0.022, 0.05, -0.05],
+    fore: [0, 0.0, -0.36],                                                 // where the other hand holds the handguard
     hip: [0.165, -0.168, -0.33], hipRot: [0.0, 0.028, 0],
   };
 }
@@ -205,6 +206,7 @@ function marksman() {
   return {
     body, bolt, mag, muzzleZ: -0.757, muzzleY: BY, sightY: SY, eyeZ: 0.05, eyeDist: 0.09, flash: 1.0,
     lens: lens(0.0185, 0.0505), objLens: lens(0.019, -0.2205, true), port: [0.02, 0.045, -0.05],
+    fore: [0, 0.012, -0.36],
     hip: [0.16, -0.162, -0.31], hipRot: [0.0, 0.03, 0],
   };
 }
@@ -243,6 +245,7 @@ function smg() {
   return {
     body, bolt, mag, muzzleZ: -0.372, muzzleY: BY, sightY: 0.091, eyeZ: -0.01, eyeDist: 0.2, flash: 0.7,
     lens: null, objLens: null, port: [0.02, 0.045, -0.06],
+    fore: [0, -0.03, -0.2],                                                // the vertical foregrip
     hip: [0.15, -0.15, -0.3], hipRot: [0.0, 0.035, 0],
   };
 }
@@ -270,6 +273,7 @@ export function buildGun(id) {
   return {
     id, root, pivot, body: d.body, bolt: d.bolt, mag: d.mag, magHome: d.mag.position.clone(), boltHome: d.bolt.position.clone(),
     muzzle, flash, port, lens: d.lens, sightY: d.sightY, eyeZ: d.eyeZ, eyeDist: d.eyeDist, hip: d.hip, hipRot: d.hipRot,
+    fore: new THREE.Vector3().fromArray(d.fore || [0, 0, -0.3]), lensR: d.lens ? d.lens.geometry.parameters.radius : 0,
   };
 }
 

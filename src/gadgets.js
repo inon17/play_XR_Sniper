@@ -4,7 +4,7 @@
 //   Decoy: a beeping beacon that sticks where it lands; robots shoot at it instead of the player for 10 s.
 //   Focus: slow motion (time ×0.3) for 6 s, then recharges over 45 s.
 // Desktop: hold G / E / V to aim (an arc shows where it lands), release to throw. F = Focus.
-// VR: other-hand X picks the gadget, other-hand trigger held = aim from that hand, release = throw; other-hand grip = Focus.
+// VR: other-hand X picks the gadget, other-hand trigger held = aim from that hand, release = throw; other-hand Y = Focus.
 // API: G.gadgets = { reset(mode), refill(), counts, sel, aiming, throwNow(type, origin, dir), list }
 //      G.focus   = { meter, active, key, start(), stop() }  (null outside Arcade / Hardcore)
 import { THREE } from './three.js';
@@ -22,7 +22,7 @@ const COLOR = { frag: 0x5b6b3a, emp: 0x3aa0ff, decoy: 0xffb030 };
 const RING = { frag: 0xff7a3a, emp: 0x5ab8ff, decoy: 0xffc94a };
 const FOCUS_TIME = 6, FOCUS_SCALE = 0.3, FOCUS_RECHARGE = 45;
 const ARC_PTS = 64, ARC_STEP = 0.05;
-const BTN_TRIGGER = 0, BTN_GRIP = 1, BTN_A = 4;
+const BTN_TRIGGER = 0, BTN_A = 4, BTN_B = 5;   // other hand: trigger = throw, X = pick gadget, Y = Focus
 
 const S = {
   enabled: false, max: MAX, counts: { frag: 0, emp: 0, decoy: 0 }, sel: 'frag',
@@ -265,14 +265,15 @@ function controls() {
   // VR: other hand
   const off = G.xr?.X?.off;
   if (!off) return;
-  if (off.edge[BTN_GRIP]) { if (F.active) focusStop(); else focusStart(); }
+  if (off.edge[BTN_B]) { if (F.active) focusStop(); else focusStart(); }
   if (off.edge[BTN_A] && !S.aiming) {
     const i = TYPES.indexOf(S.sel);
     for (let k = 1; k <= 3; k++) { const n = TYPES[(i + k) % 3]; if (S.counts[n] > 0 || k === 3) { S.sel = n; break; } }
     G.audio?.sfx?.('ui');
     G.xr?.toast?.(t('gad.' + S.sel) + ' ×' + S.counts[S.sel], '', 1.2);
   }
-  if (!S.aiming && off.edge[BTN_TRIGGER] && off.ok[BTN_TRIGGER]) {
+  // the other hand is busy while it holds the rifle's handguard (xr.js two-handed hold)
+  if (!S.aiming && off.edge[BTN_TRIGGER] && off.ok[BTN_TRIGGER] && !G.xr.X.hold) {
     if (S.counts[S.sel] > 0) S.aiming = { type: S.sel, src: 'vr' };
     else { G.xr?.toast?.(t('gad.none', { g: t('gad.' + S.sel) }), '', 1.5); G.audio?.sfx?.('uiBack'); }
   }
